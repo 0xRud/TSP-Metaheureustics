@@ -389,7 +389,7 @@ def simulated_annealing_search(data_tuples, wilaya, edges):
     num_steps: number of temperature steps (default 1000)
     """
     # --- Initialize with RANDOM solution ---
-    current_cycle = [wilaya[0]] + random.sample(wilaya[1:], len(wilaya) - 1)  # ✅ RANDOM!
+    current_cycle = [wilaya[0]] + random.sample(wilaya[1:], len(wilaya) - 1)  #   RANDOM!
     current_cost = cost(generate_cycle_edges(current_cycle, edges))
 
     best_cycle = current_cycle[:]
@@ -438,11 +438,57 @@ def simulated_annealing_search(data_tuples, wilaya, edges):
 
   # Add num_steps parameter
     
-    
+def tabu_search(data_tuples, wilaya, edges):
+    # debuter with une solution aleatoire
+    # for k ill choose it to be between 5 and 20 cause they said so < 100cities
+    k = random.randint(5, 20)
+    initial_cycle = [wilaya[0]] + random.sample(wilaya[1:], len(wilaya) - 1)
+    best_cycle = initial_cycle
+    best_cost = cost(generate_cycle_edges(best_cycle, edges))
+    tabu_list = [] # now stores tuples of cycles
+    no_improvement = 0
 
+    # stopping condition is : if after 10*k there's no improvement break
+    while no_improvement < 10*k:
+        neighbours_s = generate_neighbours_2opt(initial_cycle, edges)
+        if not neighbours_s:
+            # if no neighbors, break to avoid max() on empty list
+            break
 
-# for simulated annealing we will : 
+        # use precomputed costs from helper
+        list_values_neighbours = [neigh[1] for neigh in neighbours_s] # costs
+        list_cycles_neighbours = [neigh[0] for neigh in neighbours_s] # cycles
 
+        # find best non-tabu (min cost)
+        min_value = float('inf')
+        min_index = -1
+        for i in range(len(neighbours_s)):
+            neigh_cycle = list_cycles_neighbours[i]
+            neigh_cost = list_values_neighbours[i]
+            is_tabu = tuple(neigh_cycle) in tabu_list
+            if not is_tabu or neigh_cost < best_cost:  # not tabu or aspiration
+                if neigh_cost < min_value:
+                    min_value = neigh_cost
+                    min_index = i
+
+        if min_index == -1:
+            # all tabu, no aspiration, stop
+            break
+
+        initial_cycle = list_cycles_neighbours[min_index]
+        # add to tabu
+        tabu_list.append(tuple(initial_cycle))
+        if len(tabu_list) > k:
+            tabu_list.pop(0)
+
+        if min_value < best_cost:
+            best_cost = min_value
+            best_cycle = initial_cycle
+            no_improvement = 0
+        else:
+            no_improvement += 1
+
+    print(f"best cycle found :{best_cycle} | cost : {best_cost} KM")
 
 #local_search(data_tuples, wilaya, edges, opt_k=2)
 #hill_climb_search(data_tuples, wilaya, edges)
@@ -468,7 +514,7 @@ def population_creation(size, list_wilaya=wilaya):
     for i in range(0, size):
         member = tuple([list_wilaya[0]] + random.sample(list_wilaya[1:], len(list_wilaya) - 1))
         population.add(member)
-    return list(population)  # ✅ Convert to list for indexing
+    return list(population)  #   Convert to list for indexing
 
 
 def partition_integer(n, k):
@@ -476,8 +522,8 @@ def partition_integer(n, k):
     # k is the integer partitioning factor, for instance if k = 3 and size = 19, 19 = 7 + 8 + 4
     # cause we excluded algiers
     partitions = []
-    for tuple_part in product(range(0, n+1), repeat=k):  # ✅ Fixed: added repeat=k
-        if sum(tuple_part) == n and all(x > 0 for x in tuple_part):  # ✅ No zero partitions
+    for tuple_part in product(range(0, n+1), repeat=k):  #   Fixed: added repeat=k
+        if sum(tuple_part) == n and all(x > 0 for x in tuple_part):  #   No zero partitions
             partitions.append(tuple_part)
     return partitions
     # please choose k to be even
@@ -488,19 +534,19 @@ def crossover(member1, member2, partitions, population_size, probability):
     # for each member in population, affect a corresponding partition
     # for example the partition tuple says (4, 5, 3, 7) it means 4 wilayas from member1, 5 from member2, 3 from member1 and 7 from member2
     
-    # ✅ Pick population_size random partitions
+    #   Pick population_size random partitions
     num_to_sample = min(population_size, len(partitions))
     candidate_partitions = list(random.sample(partitions, num_to_sample))
     
     new_population = list()
     
-    # ✅ Loop through CANDIDATE_PARTITIONS (not all partitions)
+    #   Loop through CANDIDATE_PARTITIONS (not all partitions)
     for p in candidate_partitions:
         # Build one offspring from this partition
         offspring = [member1[0]]  # Start with Algiers
         used_cities = set([member1[0]])
         
-        # ✅ Alternate taking segments from member1 and member2
+        #   Alternate taking segments from member1 and member2
         current_index_m1 = 1  # Track position in member1 (skip Algiers)
         current_index_m2 = 1  # Track position in member2 (skip Algiers)
         
@@ -525,7 +571,7 @@ def crossover(member1, member2, partitions, population_size, probability):
                     if added >= segment_size:
                         break
         
-        # ✅ Fill any remaining cities (in case partition didn't cover all 19)
+        #   Fill any remaining cities (in case partition didn't cover all 19)
         for city in member1[1:] + member2[1:]:
             if city not in used_cities:
                 offspring.append(city)
@@ -533,7 +579,7 @@ def crossover(member1, member2, partitions, population_size, probability):
         
         new_population.append(tuple(offspring))
     
-    # ✅ Now that we got the new population, we must consider mutation
+    #   Now that we got the new population, we must consider mutation
     # let the default probability be 0.1
     # if you enter the mutation mode you can either do 1 swap or 2 swaps randomly
     for i in range(len(new_population)):
@@ -676,6 +722,7 @@ def genetic_algorithm(data_tuples, wilaya, edges, population_size=20, generation
     return list(final_best_member), final_best_cost
 csv_to_list('algeria_20_cities_xy.csv')
 create_edges(data_tuples)
-genetic_algorithm(data_tuples, wilaya, edges, population_size=35, generations=500, mutation_probability=0.3, k=4)
+tabu_search(data_tuples , wilaya , edges)
+#genetic_algorithm(data_tuples, wilaya, edges, population_size=35, generations=500, mutation_probability=0.3, k=4)
 
 

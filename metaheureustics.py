@@ -55,13 +55,15 @@ def create_edges(data_tuples):
             edges.append((w2[0], w1[0], distance))
             # why are we generating the edges in both sides ? that is because hamiltonian cyclces must be directed graphs in general case
             # so later on , we will use on of the sides only
+            # this function will be used one time only ! to create the global list of edges.
 
 def generate_cycle_edges(list_wilayas, edges):
+    # this function basically does : given a list_wilayas , construct the coressponding list of edges
     cycle_edges = []
-    # Since we have Algiers at both start and end, loop through all consecutive pairs
+    
     for i in range(len(list_wilayas)-1):
         start = list_wilayas[i]
-        end = list_wilayas[i + 1] # the module trick 
+        end = list_wilayas[i + 1]
         found = False
         for edge in edges:
             if (edge[0] == start and edge[1] == end):
@@ -78,23 +80,29 @@ def generate_cycle_edges(list_wilayas, edges):
             cycle_edges.append(edge)
             found = True
             break
+    # why cant we just append directly ? that is because the tuples in edges are (start , end , distance)
+    # we search using : start - end , grap the matching edge , and append it to cycle edges
+    # or we could have just reclaculated the value directly without looping
 
     return cycle_edges
 
 def cost(list_edges):
     total_cost = 0
     for tuple in list_edges:
-        total_cost = total_cost + tuple[2] # the tuple will be like (start , end , value)
+        total_cost = total_cost + tuple[2] # the tuple will be like (start , end , value) , the tuple[2] = value
     return total_cost
+
+def generate_random_cycle(wilaya):
+    return [wilaya[0]] + random.sample(wilaya[1:], len(wilaya) - 1)
 
 def randomnized_search(data_tuples, wilaya, num_iterations=RAND_SEARCH_ITERATION):
     iterations_passed = 0
-    best_cycle = wilaya
+    best_cycle = generate_random_cycle(wilaya)
     best_cost = cost(generate_cycle_edges(best_cycle, edges))
     
     while iterations_passed < num_iterations:
         # algeria - random wilayas , this will be our wilayas of the cycle
-        cycle = [wilaya[0]] + random.sample(wilaya[1:], len(wilaya) - 1)
+        cycle = generate_random_cycle(wilaya)
         cycle_cost = cost(generate_cycle_edges(cycle, edges))
         if cycle_cost < best_cost:
             best_cost = cycle_cost
@@ -103,16 +111,26 @@ def randomnized_search(data_tuples, wilaya, num_iterations=RAND_SEARCH_ITERATION
     print(f"RANDOM SEARCH - Optimized Hamiltonian Cycle found : {best_cycle} to Algiers | Cost = {best_cost}")
 
 
-### the local search algorihtm
+#--------------------------------------------------------------------------------------------------------
+#LOCAL SEARCH ALGORITHMS
+#--------------------------------------------------------------------------------------------------------
 def generate_candidate(edge, list_edges, opt_k):
     # this function basically takes an edge , the correesponding list of edges that the edge comes from and finds candidates for swapping
     candidates = []
+    temporary_list = []
+    temporary_list = list_edges.copy()
+    n = len(temporary_list)
+
     if opt_k == 2:
-        # find edges that share no vertices with the given edge
-        for other_edge in list_edges:
-            if (edge[0] != other_edge[0] and edge[0] != other_edge[1] and 
-                edge[1] != other_edge[0] and edge[1] != other_edge[1]):
-                candidates.append(other_edge)
+        # find edges that share no vertices with the given edge (basically list_edges - neighbours(edge) - edge)
+        current_index = temporary_list.index(edge)
+        next_index = (current_index + 1) % n
+        prev_index = (current_index - 1) % n # i handled with modulo in case current index is 0 , so prev index would be n-1
+        to_remove = {prev_index , current_index , next_index}
+
+        for i in range(n):
+            if i not in to_remove:
+                candidates.append(temporary_list[i])
     '''
     if opt_k == 3:
         # for opt 3 we can make use of recursion and opt 2
@@ -134,7 +152,7 @@ def generate_candidate(edge, list_edges, opt_k):
     return candidates
 
 
-def lookup_value(start , end , edges): # this funtion will return a distance value if you give it start and end edge
+def lookup_value(start , end , edges): # this funtion will return value of (start , end) using the edges list
     for edge in edges:
         if (edge[0] == start and edge[1] == end):
             return edge[2]
@@ -177,173 +195,136 @@ def reverse_edges(edge1, edge2, list_edges, edges):
     return new_edges
 
 def local_search(data_tuples, wilaya, edges, opt_k=2):
-    current_cycle = [wilaya[0]] + random.sample(wilaya[1:], len(wilaya) - 1)
+    current_cycle = generate_random_cycle(wilaya)
     current_edges = generate_cycle_edges(current_cycle, edges)
-    best_edges = current_edges.copy()
     best_cost = cost(current_edges)
-    
-    reversed_pairs = []
 
-    while True: # by default the algorithm converges by itself , but for reasons 
+    while True:
         improvement = False
-        
+
+        # generate for each edge the list of candidates
         for edge in current_edges:
             candidates = generate_candidate(edge, current_edges, opt_k)
-            # now that we generated the candidates , check if the pair of candidates was consumed already
-            # this is important so that we do not unreverse by accident
+
             for cand in candidates:
-                if (edge, cand) in reversed_pairs :
-                    continue #we did this so that we dont unreverse1
-                
-                # try reversing the segment between these edges
+                # try reversing the segment between edge and candidate
                 temp_edges = reverse_edges(edge, cand, current_edges, edges)
-                reversed_pairs.append((edge, cand))
                 new_cost = cost(temp_edges)
-                
-                # if it's better, keep it
+
                 if new_cost < best_cost:
-                    best_cost = new_cost
+                    # accept the first improvement reversed edges and re run the search
                     current_edges = temp_edges
-                    best_edges = temp_edges
+                    best_cost = new_cost
                     improvement = True
-                    break
-            
-            if improvement: # you found a better solution , restart the search from it
-                break
-        
-        if not improvement:# finished all the search but found no better solution , then stop
-            break  
-        
-    
-    # build the city sequence from edges
-    best_cycle = [best_edges[0][0]]
-    for edge in best_edges:
-        if edge[0] == best_cycle[-1]:
-            best_cycle.append(edge[1])
+                    break 
+
+            if improvement:
+                break  # break out of edge loop to restart from updated cycle
+
+        if not improvement:
+            break  # no improvement found, local optimum reached
+
+    # now that we got the edges rebuild the sequence of wilayas
+    best_cycle = [current_edges[0][0]]
+    for edge in current_edges:
+        a, b = edge[:2]  # handle possible extra data in edges
+        if a == best_cycle[-1]:
+            best_cycle.append(b)
         else:
-            best_cycle.append(edge[0])
-    
+            best_cycle.append(a)
+
     print(f"LOCAL SEARCH - Optimized Hamilton Cycle found: {best_cycle} | Cost = {best_cost}")
+    return current_edges
 
-
-# the part of the hill climb
-def generate_neighbour_2opt(list_wilayas, edges):
-    current_edges = generate_cycle_edges(list_wilayas, edges)
-    
-    best_candidate_edges = None
-    best_candidate_cities = None
-    best_cost = float('inf')
-    
-    # Try all possible pairs of edges for 2-opt
-    for i in range(len(current_edges)):
-        edge1 = current_edges[i]
-        
-        # Find candidates that don't share vertices with edge1
-        for j in range(i + 2, len(current_edges)):
-            edge2 = current_edges[j]
-            
-            if (edge1[0] == edge2[0] or edge1[0] == edge2[1] or 
-                edge1[1] == edge2[0] or edge1[1] == edge2[1]):
-                continue
-            
-            # Use reverse_edges to create neighbor
-            temp_edges = reverse_edges(edge1, edge2, current_edges, edges)
-            temp_cost = cost(temp_edges)
-            
-            if temp_cost < best_cost:
-                best_cost = temp_cost
-                best_candidate_edges = temp_edges
-                
-                # Reconstruct city sequence from edges
-                best_candidate_cities = [temp_edges[0][0]]
-                for edge in temp_edges:
-                    if edge[0] == best_candidate_cities[-1]:
-                        best_candidate_cities.append(edge[1])
-                    else:
-                        best_candidate_cities.append(edge[0])
-                # Remove duplicate Algiers at end
-                best_candidate_cities = best_candidate_cities[:-1]
-    
-    return best_candidate_cities, best_cost
-
-def hill_climb_search(data_tuples, wilaya, edges):
+#--------------------------------------------------------------------------------------------------------------
+# HILL CLIMB ALGORITHM
+#--------------------------------------------------------------------------------------------------------------
+def hill_climb_search(data_tuples, wilaya, edges, opt_k=2):
     """
-    Hill climbing search using 2-opt neighborhood
-    Restarts from random solution when stuck at local optimum
+    Steepest-ascent hill climbing using 2-opt neighborhood
+    Explores all candidates before choosing the best move
     """
     # Generate initial random solution
-    current_cycle = [wilaya[0]] + random.sample(wilaya[1:], len(wilaya) - 1)
-    current_cost = cost(generate_cycle_edges(current_cycle, edges))
-    
-    # Track best solution globally
+    current_cycle = generate_random_cycle(wilaya)
+    current_edges = generate_cycle_edges(current_cycle, edges)
+    current_cost = cost(current_edges)
+
     best_cycle = current_cycle
+    best_edges = current_edges
     best_cost = current_cost
-    
+
     while True:
-        neighbor_cycle, neighbor_cost = generate_neighbour_2opt(current_cycle, edges)
-        
-        if neighbor_cost < current_cost:
-            # Improvement found - move to neighbor
-            current_cycle = neighbor_cycle
-            current_cost = neighbor_cost
-            
-            # Update global best if this is better
+        improvement = False
+        best_move_edges = None
+        best_move_cost = current_cost
+
+        # the only difference here is that we dont break on the first improvement
+        for edge in current_edges:
+            candidates = generate_candidate(edge, current_edges, opt_k)
+
+            for cand in candidates:
+                temp_edges = reverse_edges(edge, cand, current_edges, edges)
+                temp_cost = cost(temp_edges)
+
+                if temp_cost < best_move_cost:
+                    best_move_cost = temp_cost
+                    best_move_edges = temp_edges
+                    improvement = True
+
+        if improvement:
+            current_edges = best_move_edges
+            current_cost = best_move_cost
+
             if current_cost < best_cost:
                 best_cost = current_cost
-                best_cycle = current_cycle
+                best_edges = current_edges
         else:
             break
-        
-    
+
+    best_cycle = [best_edges[0][0]]
+    for edge in best_edges:
+        a, b = edge[:2]
+        if a == best_cycle[-1]:
+            best_cycle.append(b)
+        else:
+            best_cycle.append(a)
+
     print(f"\nHILL CLIMB SEARCH - Optimized Hamiltonian Cycle found: {best_cycle}")
     print(f"Cost = {best_cost:.2f}")
     return best_cycle, best_cost
-    pass
+
+#-----------------------------------------------------------
+# SIMULATED ANNEALING ALGORITHM
+#-----------------------------------------------------------
 
 def probability_accepted(delta_e, temp):
-    # Only consider positive delta_e (worse solution)
+    # only consider positive delta_e (worse solution)
     if delta_e <= 0:
-        return True
+        return True # this means that the solution is actually better , no need to check with probabilities
     probability = math.exp(-delta_e / temp)
-    return random.random() < probability
+    return random.random() < probability # if rand<probability accept , else dont 
 
-def generate_neighbours_2opt(list_wilayas, edges):
-    current_edges = generate_cycle_edges(list_wilayas, edges)
-    neighbours = []
-    
-    # Try all possible pairs of edges for 2-opt
-    for i in range(len(current_edges)):
-        edge1 = current_edges[i]
-        
-        # Find candidates that don't share vertices with edge1
-        for j in range(i + 2, len(current_edges)):
-            edge2 = current_edges[j]
-            
-            if (edge1[0] == edge2[0] or edge1[0] == edge2[1] or 
-                edge1[1] == edge2[0] or edge1[1] == edge2[1]):
-                continue
-            
-            # Use reverse_edges to create neighbor
-            temp_edges = reverse_edges(edge1, edge2, current_edges, edges)
-            temp_cost = cost(temp_edges)
-            
-            # Reconstruct city sequence from edges
-            temp_cities = [temp_edges[0][0]]
-            for edge in temp_edges:
-                if edge[0] == temp_cities[-1]:
-                    temp_cities.append(edge[1])
-                else:
-                    temp_cities.append(edge[0])
-            # Remove duplicate Algiers at end
-            temp_cities = temp_cities[:-1]
-            
-            neighbours.append((temp_cities, temp_cost))
-    
-    return neighbours
+def generate_neighbours_2opt(cities, edges): 
+    """
+    given a list of cities , generate all possible neighbours by doing 2 swaps
+    """
+    n = len(cities)
+    neighbors = []
 
-def init_temp(list_wilaya, edges):
-    """Calculate initial temperature based on average positive cost differences"""
-    m = random.randint(1, len(list_wilaya)-1)
+    for i in range(n - 1):
+        for j in range(i + 2, n if i > 0 else n - 1):
+            # Create a new tour by reversing the segment [i+1, j]
+            new_tour = cities[:i+1] + cities[i+1:j+1][::-1] + cities[j+1:]
+
+            new_cost = cost(generate_cycle_edges(new_tour, edges))
+            neighbors.append((new_tour, new_cost)) # now we have (wilayas , value)
+
+    return neighbors
+
+
+def init_temp(list_wilaya, edges , init_proba = 0.9):
+    # initial temp t0 is calculated based on the average of the values
+    m = random.randint(5, len(list_wilaya)-1) # m is the size of the sample we will pick from list_wilaya
     current_cost = cost(generate_cycle_edges(list_wilaya, edges))
     values = []
     neigh = generate_neighbours_2opt(list_wilaya, edges)
@@ -355,16 +336,12 @@ def init_temp(list_wilaya, edges):
             values.append(delta_e)
     
     # Return average or default if no positive deltas found
-    return abs(sum(values) / len(values))
+    return -(sum(values)/len(values)) / math.log(init_proba)
+
 
 def generate_temp_schedule(init_temp, num_steps):
     """Generate temperature schedule using geometric cooling"""
     alpha = 0.9
-    
-    # Validation with proper return
-    if init_temp <= 0 or num_steps <= 0:
-        print(f"Warning: Invalid parameters (init_temp={init_temp}, num_steps={num_steps})")
-        return [100.0]  # Return default instead of None
     
     temp_sch = []
     temp = init_temp
@@ -383,51 +360,36 @@ use continious unifrom distribution as a reference
 
 '''
 
-def simulated_annealing_search(data_tuples, wilaya, edges):
+def simulated_annealing_search(data_tuples, wilaya, edges , init_proba = 0.9):
     """
-    Simulated Annealing search for TSP
-    num_steps: number of temperature steps (default 1000)
+    num_steps: number of temperature steps (default 600)
     """
-    # --- Initialize with RANDOM solution ---
-    current_cycle = [wilaya[0]] + random.sample(wilaya[1:], len(wilaya) - 1)  #   RANDOM!
+    current_cycle = generate_random_cycle(wilaya)
     current_cost = cost(generate_cycle_edges(current_cycle, edges))
 
-    best_cycle = current_cycle[:]
+    best_cycle = current_cycle
     best_cost = current_cost
 
-    # --- INITIAL TEMPERATURE ---
-    t0 = init_temp(current_cycle, edges)
+    t0 = init_temp(current_cycle, edges , init_proba = 0.9)
+    print(f"Initial temperature : {t0}")
     
-    temp_schedule = generate_temp_schedule(t0, num_steps)
-    
-    if temp_schedule is None or len(temp_schedule) == 0:
-        return best_cycle, best_cost
+    temp_schedule = generate_temp_schedule(t0, 600)
 
-    for step, temp in enumerate(temp_schedule):
-        # Pick a random neighbor
-        neighbors = generate_neighbours_2opt(current_cycle, edges)
-        if not neighbors:
-            print("Warning: No neighbors available")
-            break
-            
-        neigh_cycle, neigh_cost = random.choice(neighbors)
+    for temp in temp_schedule: # this means we will run 600 steps
+        neighbors = generate_neighbours_2opt(current_cycle, edges)# choose random neighbour
+
+        neigh_cycle, neigh_cost = random.choice(neighbors) # (wilayas , value) neigh_cycle recieves wilayas and vlue goes to neigh cost
         delta_e = neigh_cost - current_cost
 
-        # Always accept improvement
-        if delta_e < 0:
+        if probability_accepted(delta_e, temp):
             current_cycle = neigh_cycle
             current_cost = neigh_cost
-        else:
-            # Sometimes accept worse solution
-            if probability_accepted(delta_e, temp):
-                current_cycle = neigh_cycle
-                current_cost = neigh_cost
 
-        # Track global best
         if current_cost < best_cost:
             best_cost = current_cost
             best_cycle = current_cycle[:]
-            print(f"Step {step}: New best cost = {best_cost:.2f}")
+            print(f"New best cost = {best_cost:.2f}")
+
 
     print("\nSIMULATED ANNEALING SEARCH - Optimized Hamiltonian Cycle found:")
     print(best_cycle)
@@ -436,65 +398,61 @@ def simulated_annealing_search(data_tuples, wilaya, edges):
 
 
 
-  # Add num_steps parameter
+#-------------------------------------------------------------------------
+# TABU SEARCH ALGORITHM
+#-------------------------------------------------------------------------
     
 def tabu_search(data_tuples, wilaya, edges):
-    # debuter with une solution aleatoire
-    # for k ill choose it to be between 5 and 20 cause they said so < 100cities
+    # k is  size of tabu list (randomly chosen between 5 and 20)
+
     k = random.randint(5, 20)
-    initial_cycle = [wilaya[0]] + random.sample(wilaya[1:], len(wilaya) - 1)
+    initial_cycle = generate_random_cycle(wilaya)
     best_cycle = initial_cycle
     best_cost = cost(generate_cycle_edges(best_cycle, edges))
-    tabu_list = [] # now stores tuples of cycles
+    tabu_list = []
     no_improvement = 0
 
-    # stopping condition is : if after 10*k there's no improvement break
-    while no_improvement < 10*k:
+    while no_improvement < 10 * k:
+
+        # the neighbours will be (wilayas , cost)
         neighbours_s = generate_neighbours_2opt(initial_cycle, edges)
-        if not neighbours_s:
-            # if no neighbors, break to avoid max() on empty list
-            break
 
-        # use precomputed costs from helper
-        list_values_neighbours = [neigh[1] for neigh in neighbours_s] # costs
-        list_cycles_neighbours = [neigh[0] for neigh in neighbours_s] # cycles
+        # filtering the neighbours
+        valid_neighbors = []
+        for neighbor in neighbours_s:
+            neighbor_cycle = neighbor[0]
+            neighbor_cost = neighbor[1]
 
-        # find best non-tabu (min cost)
-        min_value = float('inf')
-        min_index = -1
-        for i in range(len(neighbours_s)):
-            neigh_cycle = list_cycles_neighbours[i]
-            neigh_cost = list_values_neighbours[i]
-            is_tabu = tuple(neigh_cycle) in tabu_list
-            if not is_tabu or neigh_cost < best_cost:  # not tabu or aspiration
-                if neigh_cost < min_value:
-                    min_value = neigh_cost
-                    min_index = i
+            if tuple(neighbor_cycle) not in tabu_list or neighbor_cost < best_cost: # break the tabu criterion and accept the solution temporarily
+                valid_neighbors.append(neighbor)
 
-        if min_index == -1:
-            # all tabu, no aspiration, stop
-            break
+        # find the best neighbour among all the neighbours
+        best_neighbor = valid_neighbors[0]
+        for neighbor in valid_neighbors:
+            if neighbor[1] < best_neighbor[1]:
+                best_neighbor = neighbor
 
-        initial_cycle = list_cycles_neighbours[min_index]
-        # add to tabu
+        # once the best neighbour amoung the neighbours is found update the values
+        initial_cycle = best_neighbor[0]
+        neighbor_cost = best_neighbor[1]
+
+        # Update tabu list
         tabu_list.append(tuple(initial_cycle))
         if len(tabu_list) > k:
             tabu_list.pop(0)
 
-        if min_value < best_cost:
-            best_cost = min_value
+        # Update global best if improved
+        if neighbor_cost < best_cost:
+            best_cost = neighbor_cost
             best_cycle = initial_cycle
             no_improvement = 0
         else:
             no_improvement += 1
 
-    print(f"best cycle found :{best_cycle} | cost : {best_cost} KM")
-
-#local_search(data_tuples, wilaya, edges, opt_k=2)
-#hill_climb_search(data_tuples, wilaya, edges)
-#randomnized_search(data_tuples, wilaya, RAND_SEARCH_ITERATION)
-#simulated_annealing_search(data_tuples, wilaya, edges)
-
+    # Print final solution
+    print("TABU SEARCH - Best cycle found:", best_cycle)
+    print("Cost:", best_cost, "KM")
+    return best_cycle, best_cost
 
 
 '''
@@ -505,211 +463,189 @@ the best 2 members and breed em
 breeding will be : combining parts randomly of genes of parents to create the next population
 choose mutation probability that is the probability to switch two wilayas
 '''
-from itertools import product
-from random import sample
 
-def population_creation(size, list_wilaya=wilaya):
+#--------------------------------------------
+# GENETIC ALGORITHM
+#--------------------------------------------
+from itertools import product
+import random
+
+import random
+from itertools import product
+
+
+def population_creation(size, list_wilaya):
+    """
+    Create initial random population
+    """
     population = set()
-    # size defines the size of the population
-    for i in range(0, size):
-        member = tuple([list_wilaya[0]] + random.sample(list_wilaya[1:], len(list_wilaya) - 1))
+    
+    for _ in range(size):
+        member = tuple(generate_random_cycle(list_wilaya))
         population.add(member)
-    return list(population)  #   Convert to list for indexing
+    
+    return list(population)
 
 
 def partition_integer(n, k):
-    # wilaya is of size 20 so are the members, the first wilaya which is algiers must be preserved, so we get 19
-    # k is the integer partitioning factor, for instance if k = 3 and size = 19, 19 = 7 + 8 + 4
-    # cause we excluded algiers
+    """
+    wilaya is of size 20, first wilaya (Algiers) preserved -> n = 19
+    k is partitioning factor, e.g., k = 3 -> 19 = 7 + 8 + 4
+    Returns all tuples of k positive integers that sum to n
+    """
     partitions = []
-    for tuple_part in product(range(0, n+1), repeat=k):  #   Fixed: added repeat=k
-        if sum(tuple_part) == n and all(x > 0 for x in tuple_part):  #   No zero partitions
+    
+    for tuple_part in product(range(1, n), repeat=k):
+        if sum(tuple_part) == n:
             partitions.append(tuple_part)
+    
     return partitions
-    # please choose k to be even
 
 
-def crossover(member1, member2, partitions, population_size, probability):
-    # pick number of tuples from partitions to be equal to population_size
-    # for each member in population, affect a corresponding partition
-    # for example the partition tuple says (4, 5, 3, 7) it means 4 wilayas from member1, 5 from member2, 3 from member1 and 7 from member2
+def mutate(member):
+    """
+    Given a member algiers | w2 |...|wn|, swap two wilayas
+    """
+    member = list(member)
+    n = len(member)
+
+    i = random.randint(1, n - 1)
+    j = random.randint(1, n - 1)
     
-    #   Pick population_size random partitions
-    num_to_sample = min(population_size, len(partitions))
-    candidate_partitions = list(random.sample(partitions, num_to_sample))
+    while j == i:
+        j = random.randint(1, n - 1)
+
+    member[i], member[j] = member[j], member[i]
     
-    new_population = list()
-    
-    #   Loop through CANDIDATE_PARTITIONS (not all partitions)
-    for p in candidate_partitions:
-        # Build one offspring from this partition
-        offspring = [member1[0]]  # Start with Algiers
-        used_cities = set([member1[0]])
+    return tuple(member)
+
+
+def crossover(parent1, parent2, partitions, population_size, mutation_prob):
+    """
+    Partitioned crossover:
+    - Pick a random partition tuple, e.g., (4,5,3,7)
+    - Take segment 0 from parent1, segment 1 from parent2, segment 2 from parent1, etc.
+    - Repeat until new population reaches desired size
+    """
+    new_population = []
+
+    while len(new_population) < population_size:
         
-        #   Alternate taking segments from member1 and member2
-        current_index_m1 = 1  # Track position in member1 (skip Algiers)
-        current_index_m2 = 1  # Track position in member2 (skip Algiers)
-        
-        for i in range(len(p)):
-            segment_size = p[i]
+        partition = random.choice(partitions)
+        new_member = [parent1[0]]
+        used_wilayas = set(new_member)
+
+        i = 0
+        while i < len(partition):
             
-            # i % 2 == 0: take from member1, else: take from member2
+            segment_len = partition[i]
+            
             if i % 2 == 0:
-                # Take segment_size cities from member1
-                parent = member1
+                current_parent = parent1
             else:
-                # Take segment_size cities from member2
-                parent = member2
-            
-            # Add cities from the chosen parent
-            added = 0
-            for city in parent[1:]:  # Skip Algiers
-                if city not in used_cities and added < segment_size:
-                    offspring.append(city)
-                    used_cities.add(city)
-                    added += 1
-                    if added >= segment_size:
-                        break
-        
-        #   Fill any remaining cities (in case partition didn't cover all 19)
-        for city in member1[1:] + member2[1:]:
-            if city not in used_cities:
-                offspring.append(city)
-                used_cities.add(city)
-        
-        new_population.append(tuple(offspring))
-    
-    #   Now that we got the new population, we must consider mutation
-    # let the default probability be 0.1
-    # if you enter the mutation mode you can either do 1 swap or 2 swaps randomly
-    for i in range(len(new_population)):
-        if random.random() < probability:
-            new_population[i] = mutate(new_population[i])
+                current_parent = parent2
+
+            count = 0
+            for wilaya in current_parent[1:]:
+                if wilaya in used_wilayas:
+                    continue
+                    
+                new_member.append(wilaya)
+                used_wilayas.add(wilaya)
+                count = count + 1
+                
+                if count == segment_len:
+                    break
+
+            i = i + 1
+
+        if random.random() < mutation_prob:
+            new_member = mutate(new_member)
+
+        new_population.append(tuple(new_member))
 
     return new_population
 
 
-def mutate(member):
-    """Mutate by swapping 1 or 2 pairs of cities"""
-    member = list(member)
-    n = len(member)
-    
-    if n <= 2:  # not enough cities to swap (just Algiers + 1 city)
-        return tuple(member)
-
-    num_swaps = random.choice([1, 2])  # we can either do one swap or two swaps
-    
-    if num_swaps == 1:
-        if n > 2:
-            i, j = random.sample(range(1, n), 2)  # we don't want to swap algiers
-            member[i], member[j] = member[j], member[i]
-    else:  # num_swaps == 2
-        if n > 4:  # need at least 5 cities total (Algiers + 4 others)
-            i1, j1, i2, j2 = random.sample(range(1, n), 4)
-            member[i1], member[j1] = member[j1], member[i1]
-            member[i2], member[j2] = member[j2], member[i2]
-        elif n > 2:
-            # fallback to 1 swap if not enough cities
-            i, j = random.sample(range(1, n), 2)
-            member[i], member[j] = member[j], member[i]
-
-    return tuple(member)
-
-
 def evaluate_population(population, edges):
     """
-    Evaluate population and return top 2 best members as dict
+    Evaluate population and return top 5 best members as list of [member, cost]
     """
-    evaluated_population = {}
+    evaluated_population = []
+    
     for member in population:
         cycle_edges = generate_cycle_edges(list(member), edges)
         cycle_cost = cost(cycle_edges)
-        evaluated_population[member] = cycle_cost
+        evaluated_population.append([member, cycle_cost])
+
+    # Sort ascending by cost
+    for i in range(len(evaluated_population)):
+        for j in range(i + 1, len(evaluated_population)):
+            if evaluated_population[j][1] < evaluated_population[i][1]:
+                temp = evaluated_population[i]
+                evaluated_population[i] = evaluated_population[j]
+                evaluated_population[j] = temp
     
-    # Sort and get top 2 correctly
-    sorted_items = sorted(evaluated_population.items(), key=lambda item: item[1])
-    top2_items = sorted_items[:5]  # Slice the list, not dict
-    top2_members = dict(top2_items)  # Convert back to dict
+    # Take top 5
+    top5_members = []
+    for i in range(5):
+        top5_members.append(evaluated_population[i])
     
-    return top2_members
+    return top5_members
 
 
 def genetic_algorithm(data_tuples, wilaya, edges, population_size=20, generations=100, mutation_probability=0.1, k=4):
     """
-    Genetic Algorithm following your approach:
     1. Generate initial population
     2. Evaluate their costs
     3. Select best 2 members
     4. Breed them using crossover with partitions
     5. Apply mutation
     6. Repeat for given generations
-    
-    Parameters:
-    - population_size: size of population
-    - generations: number of generations
-    - mutation_probability: probability of mutation
-    - k: partition factor (must be even)
     """
-    
-    print(f"Starting Genetic Algorithm...")
     print(f"Population size: {population_size}, Generations: {generations}")
     print(f"Mutation probability: {mutation_probability}, Partition factor k: {k}\n")
-    
-    # Generate partitions once (19 cities excluding Algiers)
-    n = len(wilaya) - 1  # 19
+
+    n = len(wilaya) - 1
     partitions = partition_integer(n, k)
-    print(f"Generated {len(partitions)} valid partitions\n")
-    
-    if len(partitions) == 0:
-        print("ERROR: No valid partitions found!")
-        return None, float('inf')
-    
-    # Generate initial population
+
     current_population = population_creation(population_size, wilaya)
-    
-    # Track global best
-    global_best_member = None
-    global_best_cost = float('inf')
-    
-    # Evolution loop
+
+    global_best_member = current_population[0]
+    global_best_cost = cost(generate_cycle_edges(list(global_best_member), edges))
+
     for gen in range(generations):
-        # Evaluate population and get top 2 best members
-        top_2_dict = evaluate_population(current_population, edges)
         
-        # Extract the 2 best members
-        best_members = list(top_2_dict.keys())
-        best_costs = list(top_2_dict.values())
+        top5_list = evaluate_population(current_population, edges)
         
-        member1 = best_members[0]
-        member2 = best_members[1] if len(best_members) > 1 else best_members[0]
-        cost1 = best_costs[0]
-        cost2 = best_costs[1] if len(best_costs) > 1 else best_costs[0]
+        member1 = top5_list[0][0]
+        cost1 = top5_list[0][1]
         
-        # Update global best
+        if len(top5_list) > 1:
+            member2 = top5_list[1][0]
+            cost2 = top5_list[1][1]
+        else:
+            member2 = top5_list[0][0]
+            cost2 = top5_list[0][1]
+
         if cost1 < global_best_cost:
             global_best_cost = cost1
             global_best_member = member1
             print(f"Generation {gen}: New best cost = {cost1:.2f} km")
         elif gen % 10 == 0:
             print(f"Generation {gen}: Best = {cost1:.2f} km, 2nd best = {cost2:.2f} km")
-        
-        # Breed the best 2 members to create new population
+
         new_population = crossover(member1, member2, partitions, population_size, mutation_probability)
-        
-        # Update population
         current_population = new_population
-    
-    # Final evaluation
-    final_top_2 = evaluate_population(current_population, edges)
-    final_best_member = list(final_top_2.keys())[0]
-    final_best_cost = list(final_top_2.values())[0]
-    
-    # Use global best if better
+
+    final_top5 = evaluate_population(current_population, edges)
+    final_best_member = final_top5[0][0]
+    final_best_cost = final_top5[0][1]
+
     if global_best_cost < final_best_cost:
         final_best_member = global_best_member
         final_best_cost = global_best_cost
-    
-    # Print results
+
     print("\n" + "="*60)
     print("GENETIC ALGORITHM - RESULTS")
     print("="*60)
@@ -718,11 +654,18 @@ def genetic_algorithm(data_tuples, wilaya, edges, population_size=20, generation
     print(f"\nOptimized Hamiltonian Cycle:")
     print(list(final_best_member))
     print("="*60)
-    
+
     return list(final_best_member), final_best_cost
+
+
+
 csv_to_list('algeria_20_cities_xy.csv')
 create_edges(data_tuples)
-tabu_search(data_tuples , wilaya , edges)
-#genetic_algorithm(data_tuples, wilaya, edges, population_size=35, generations=500, mutation_probability=0.3, k=4)
+#tabu_search(data_tuples , wilaya , edges)
+genetic_algorithm(data_tuples, wilaya, edges, population_size=35, generations=500, mutation_probability=0.3, k=4)
+#local_search(data_tuples, wilaya, edges, opt_k=2)
+#hill_climb_search(data_tuples, wilaya, edges)
+#randomnized_search(data_tuples, wilaya, RAND_SEARCH_ITERATION)
+#simulated_annealing_search(data_tuples, wilaya, edges , 0.9)
 
 
